@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+.env.*
+student_*.pid
+playlist_*.txt
+changes_*.log
+msgs_*.log
