@@ -1,5 +1,6 @@
 import asyncio
 import json
+import random
 
 HOST = "127.0.0.1"
 BASE_PORT = 6000
@@ -34,6 +35,10 @@ async def send_message(dest_k, sender, payload):
     wire = {"op": op, "msg": msg, "sender": sender, "payload": extra}
     if song is not None:
         wire["song"] = song
+
+    # random 2-3 sec delay
+    await asyncio.sleep(random.uniform(2, 3))
+    
     _, writer = await asyncio.open_connection(HOST, BASE_PORT + dest_k)
     writer.write(json.dumps(wire).encode())
     await writer.drain()
