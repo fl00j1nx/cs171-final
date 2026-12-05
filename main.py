@@ -4,8 +4,16 @@ import os
 import signal
 from multiprocessing import Process
 
-HOST = "127.0.0.1"
-BASE_PORT = 6000
+from utilities import (
+    BASE_PORT,
+    HOST,
+    accept_val_to_op,
+    make_O,
+    parse_O,
+    pid_path,
+    send_message,
+)
+
 STUDENTS = range(1, 6)
 
 playlist = set()
@@ -20,39 +28,24 @@ smallest_log_index = 0
 paused = False
 
 
-def pid_path(k):
-    return f"student_{k}.pid"
-
-
-async def send_message(dest_k, sender, payload):
-    extra = dict(payload)
-    op = extra.pop("op", "").upper()
-    msg = extra.pop("msg", None)
-    song = extra.pop("song", None)
-    log_index = extra.pop("log_index", None)
-    wire = {
-        "op": op,
-        "msg": msg,
-        "sender": sender,
-        "log_index": log_index,
-        "song": song,
-        "payload": extra,
-    }
-    _, writer = await asyncio.open_connection(HOST, BASE_PORT + dest_k)
-    writer.write(json.dumps(wire).encode())
-    await writer.drain()
-    writer.close()
-    await writer.wait_closed()
-
-
 def propose_song(k, song, op):
+    op = op.upper()
     if op == "ADD" and song in playlist or op == "DELETE" and song not in playlist:
         return
     ballot_num = paxos_state[smallest_log_index]["ballot_num"] + 1
-    if op == "ADD":
-        asyncio.run(send_message(k, k, {"op": "ADD", "msg": "PREPARE", "song": song, "ballot_num": ballot_num, "log_index": smallest_log_index}))
-    else:
-        asyncio.run(send_message(k, k, {"op": "DELETE", "msg": "PREPARE", "song": song, "ballot_num": ballot_num, "log_index": smallest_log_index}))
+    asyncio.run(
+        send_message(
+            k,
+            k,
+            {
+                "op": op,
+                "msg": "PREPARE",
+                "song": song,
+                "ballot_num": ballot_num,
+                "log_index": smallest_log_index,
+            },
+        )
+    )
 
 
 def pause(k):
@@ -81,7 +74,9 @@ async def setup(k):
     global playlist, smallest_log_index, paused, paxos_state
 
     promises = {}
+    proposals = {}
     curr_votes = {}
+    accepts = {}
 
     with open(pid_path(k), "w") as f:
         f.write(str(os.getpid()))
@@ -92,167 +87,257 @@ async def setup(k):
         global playlist, paxos_state, smallest_log_index, paused
 
         data = json.loads(await reader.read())
-        op = data["op"]
+        api_op = data.get("op", "")
         sender = data["sender"]
         msg = data.get("msg")
-        log_index = data.get("log_index")
-        song = data.get("song")
         pl = data.get("payload", {})
         writer.close()
 
         if paused:
             return
-        elif op == "PAUSE":
+        if api_op == "PAUSE":
             paused = True
             return
-        elif op == "RESUME":
+        if api_op == "RESUME":
             paused = False
             return
-      
+
+        log_index = pl.get("log_index")
+        O = pl.get("O")
+        op = song = None
+
+        # O is structured like "ADD song" or "DELETE song"
+        if O:
+            op, song = parse_O(O)
+
         # students receive PREPARE message
         if msg == "PREPARE":
+            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
+            if sender == k and data.get("song"):
+                proposals[(log_index, sender_ballot_num)] = make_O(api_op, data["song"])
+
+            # if sender ballot number is higher than current promised, reply with PROMISE
             if sender_ballot_num > paxos_state[log_index]["ballot_num"]:
+                promised_num = paxos_state[log_index]["accept_num"]
+                promised_op = accept_val_to_op(paxos_state[log_index]["accept_val"])
                 paxos_state[log_index] = {
                     "ballot_num": sender_ballot_num,
                     "accept_num": None,
                     "accept_val": None
                 }
-                payload = {
-                    "ballot_num": sender_ballot_num,
-                    "log_index": log_index,
-                    "accept_num": paxos_state[log_index]["accept_num"],
-                    "accept_val": paxos_state[log_index]["accept_val"]
-                }
-                await send_message(sender, k, {"op": op, "msg": "PROMISE", "song": song, **payload})
+                # include promised num and op in PROMISE message to inform sender of accepted value
+                await send_message(
+                    sender,
+                    k,
+                    {
+                        "msg": "PROMISE",
+                        "ballot_num": sender_ballot_num,
+                        "log_index": log_index,
+                        "accept_num": promised_num,
+                        "accept_op": promised_op,
+                    },
+                )
 
         # proposer waits for all promise messages
         if msg == "PROMISE":
-
+            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             if (log_index, sender_ballot_num) not in promises:
                 promises[(log_index, sender_ballot_num)] = {}
             responses = promises[(log_index, sender_ballot_num)]
 
-            # Reached quorum
+            # already reached quorum
             if len(responses) >= 2 and k in responses:
                 return
-            # Still waiting for quorum
-            responses[sender] = (pl["accept_num"], pl["accept_val"])
+
+            # add student's response to responses, still waiting for quorum
+            responses[sender] = (pl["accept_num"], pl.get("accept_op"))
             if len(responses) < 2 or k not in responses:
                 return
 
-            # Reached quorum
-
+            # first reached quorum
             accept_vals = []
 
-            for accept_num, accept_val in responses.values():
-                if accept_num is not None:
-                    accept_vals.append((accept_num, accept_val))
+            # get highest ballot number and accepted value
+            for accept_num, accept_op in responses.values():
+                if accept_num is not None and accept_op:
+                    accept_vals.append((accept_num, accept_op))
 
+            # if at least one accepted value, then use that value instead
             if len(accept_vals) > 0:
-                highest_ballot, (op, song) = accept_vals[0]
-
-                for ballot, (accepted_op, accepted_song) in accept_vals[1:]:
+                highest_ballot, O = accept_vals[0]
+                for ballot, accepted_O in accept_vals[1:]:
                     if ballot > highest_ballot:
                         highest_ballot = ballot
-                        op = accepted_op
-                        song = accepted_song
-                        
+                        O = accepted_O
                 next_msg = "ACCEPT"
+
+            # propose new value
             else:
                 next_msg = "VOTE_REQUEST"
+                O = proposals.get((log_index, sender_ballot_num))
+                if not O and data.get("song"):
+                    O = make_O(api_op, data["song"])
 
+                # proposing new value: [O, deadline, responses]
                 curr_votes[(log_index, sender_ballot_num)] = (
-                    op, song, asyncio.get_running_loop().time() + 21, {}
+                    O,
+                    asyncio.get_running_loop().time() + 21,
+                    {k: "YES"},
                 )
 
-            payload = {"op": op, "msg": next_msg, "song": song, "log_index": log_index, "ballot_num": sender_ballot_num}
+            payload = {
+                "ballot_num": sender_ballot_num,
+                "log_index": log_index,
+                "O": O,
+            }
 
             for student in STUDENTS:
-                await send_message(student, k, payload)
+                await send_message(student, k, {"msg": next_msg, **payload})
 
         # students receive VOTE REQUEST message
         if msg == "VOTE_REQUEST":
+            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
-            song_digit = int(str(song)[k-1])
+            O = pl["O"]
+            op, song = parse_O(O)
+            song_digit = int(str(song)[k - 1])
             dislike = song_digit == 3 or song_digit == 4
             like = song_digit == 1 or song_digit == 2
-            payload = {"ballot_num": sender_ballot_num,}
+
+            payload = {
+                "ballot_num": sender_ballot_num,
+                "log_index": log_index,
+                "O": O,
+            }
             # student either dislikes proposed song or likes song that is being deleted
-            if ((op == "ADD" and (song_digit==3 or song_digit==4))
-                or (op == "DELETE" and (song_digit==1 or song_digit==2))):
+            if (op == "ADD" and dislike) or (op == "DELETE" and like):
                 payload["vote"] = "NO"
-                await send_message(sender, k, {"op": op, "msg": "VOTE_REPLY", "song": song, "log_index": log_index, **payload})
             else:
                 payload["vote"] = "YES"
-                await send_message(sender, k, {"op": op, "msg": "VOTE_REPLY", "song": song, "log_index": log_index, **payload})
-        
+
+            await send_message(sender, k, {"msg": "VOTE_REPLY", **payload})
+
         # if 2 other students send YES VOTE REPLY --> proceed with operation O
         if msg == "VOTE_REPLY":
+            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
-            is_voting = (curr_votes.get((log_index, sender_ballot_num))!=None)
+            O = pl["O"]
 
-            if not is_voting:
+            # check if student has sent VOTE_REQUEST for this proposal
+            if curr_votes.get((log_index, sender_ballot_num)) is None:
                 return
 
-            expected_op, expected_song, deadline, responses = curr_votes.get((log_index, sender_ballot_num))
+            # get proposal details
+            expected_O, deadline, responses = curr_votes.get((log_index, sender_ballot_num))
 
-            if (op, song) != (expected_op, expected_song):
+            # check if student sent vote for correct O
+            if O != expected_O:
                 return
 
+            # if deadline has passed, then remove proposal from current votes
             if asyncio.get_running_loop().time() >= deadline:
                 curr_votes.pop((log_index, sender_ballot_num))
                 return
 
+            # add student's vote to responses
             responses[sender] = pl["vote"]
 
-            yes = 0
-            no = 0
-
-            for vote in responses.values():
-                if vote == "YES":
-                    yes+=1
-                if vote == "NO":
-                    no+=1
-
-            if no >= 3:
-                curr_votes.pop((log_index,sender_ballot_num), None)
+            # need at least 3 responses for 2 YES votes to be possible
+            if len(responses) < 3:
                 return
+
+            # count YES and NO votes
+            yes = sum(v == "YES" for v in responses.values())
+            no = sum(v == "NO" for v in responses.values())
+
+            # if majority votes no, remove proposal from current votes
+            if no >= 3:
+                curr_votes.pop((log_index, sender_ballot_num), None)
+                return
+            # if majority votes yes, send ACCEPT message to all students
             elif yes >= 3 and responses.get(k) == "YES":
-                curr_votes.pop((log_index,sender_ballot_num))
-
+                curr_votes.pop((log_index, sender_ballot_num))
                 payload = {
-                    "op": op,
-                    "msg": "ACCEPT",
-                    "song": song,
-                    "log_index": log_index,
                     "ballot_num": sender_ballot_num,
+                    "log_index": log_index,
+                    "O": O,
                 }
-
                 for student in STUDENTS:
-                    await send_message(student, k, payload)
-        
+                    await send_message(student, k, {"msg": "ACCEPT", **payload})
+
         # proposer sends ACCEPT message to students
         if msg == "ACCEPT":
-            pass
-        
+            log_index = pl["log_index"]
+            sender_ballot_num = pl["ballot_num"]
+            O = pl["O"]
+
+            # if student has promised to higher ballot number for current log index, ignore
+            if paxos_state[log_index]["ballot_num"] > sender_ballot_num:
+                return
+
+            await send_message(
+                sender,
+                k,
+                {
+                    "msg": "ACCEPTED",
+                    "ballot_num": sender_ballot_num,
+                    "log_index": log_index,
+                    "O": O,
+                },
+            )
+
         # if 3 other students send ACCEPT, broadcast DECIDE
         if msg == "ACCEPTED":
-            pass
+            log_index = pl["log_index"]
+            sender_ballot_num = pl["ballot_num"]
+            O = pl["O"]
+
+            # initialize accept responses for this proposal
+            if (log_index, sender_ballot_num) not in accepts:
+                accepts[(log_index, sender_ballot_num)] = [k]
+            accept_responses = accepts[(log_index, sender_ballot_num)]
+
+            # already reached quorum
+            if len(accept_responses) >= 4 and k in accept_responses:
+                return
+
+            # add student's acceptance to responses, still waiting for quorum
+            accept_responses.append(sender)
+            if len(accept_responses) < 4 or k not in accept_responses:
+                return
+
+            # first reached quorum
+            payload = {
+                "ballot_num": sender_ballot_num,
+                "log_index": log_index,
+                "O": O,
+            }
+            for student in STUDENTS:
+                await send_message(student, k, {"msg": "DECIDE", **payload})
 
         # students receive DECIDE message
         if msg == "DECIDE":
+            log_index = pl["log_index"]
+            O = pl["O"]
+            op, song = parse_O(O)
             accept_val = (op, song)
+
+            # perform operation
             if op == "ADD":
                 playlist.add(song)
             elif op == "DELETE":
                 playlist.remove(song)
+
+            # update paxos state
             paxos_state[log_index] = {
                 "ballot_num": pl["ballot_num"],
                 "accept_num": pl["ballot_num"],
                 "accept_val": accept_val,
             }
+
+            # if this is the smallest log index, increment smallest log index
             if log_index == smallest_log_index:
                 smallest_log_index += 1
 
