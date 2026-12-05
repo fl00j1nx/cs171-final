@@ -8,9 +8,13 @@ from utilities import (
     BASE_PORT,
     HOST,
     accept_val_to_op,
+    ensure_log_slot,
+    incoming_ballot_wins,
     make_O,
+    next_ballot,
     parse_O,
     pid_path,
+    promised_blocks_accept,
     send_message,
 )
 
@@ -27,34 +31,14 @@ paxos_state = {
 smallest_log_index = 0
 paused = False
 
-
 def propose_song(k, song, op):
-    op = op.upper()
-    if op == "ADD" and song in playlist or op == "DELETE" and song not in playlist:
-        return
-    ballot_num = paxos_state[smallest_log_index]["ballot_num"] + 1
-    asyncio.run(
-        send_message(
-            k,
-            k,
-            {
-                "op": op,
-                "msg": "PREPARE",
-                "song": song,
-                "ballot_num": ballot_num,
-                "log_index": smallest_log_index,
-            },
-        )
-    )
-
+    asyncio.run(send_message(k, k, {"op": op, "song": song}))
 
 def pause(k):
     asyncio.run(send_message(k, k, {"op": "PAUSE"}))
 
-
 def resume(k):
     asyncio.run(send_message(k, k, {"op": "RESUME"}))
-
 
 def killall():
     for k in STUDENTS:
@@ -68,7 +52,6 @@ def killall():
         except ProcessLookupError:
             pass
         os.remove(path)
-
 
 async def setup(k):
     global playlist, smallest_log_index, paused, paxos_state
@@ -87,7 +70,7 @@ async def setup(k):
         global playlist, paxos_state, smallest_log_index, paused
 
         data = json.loads(await reader.read())
-        api_op = data.get("op", "")
+        api_op = data.get("op", "").upper()
         sender = data["sender"]
         msg = data.get("msg")
         pl = data.get("payload", {})
@@ -100,6 +83,31 @@ async def setup(k):
             return
         if api_op == "RESUME":
             paused = False
+            return
+        if api_op == "ADD" or api_op == "DELETE":
+            song = data.get("song")
+            if api_op == "ADD" and song in playlist or api_op == "DELETE" and song not in playlist:
+                return
+            slot = ensure_log_slot(paxos_state, smallest_log_index)
+            ballot_num = next_ballot(slot["ballot_num"])
+
+            # only propose if student is sender
+            if sender == k:
+                # broadcast PREPARE message to all students
+                for student in STUDENTS:
+                    asyncio.run(
+                        await send_message(
+                            student,
+                            k,
+                            {
+                                "op": api_op,
+                                "msg": "PREPARE",
+                                "song": song,
+                                "ballot_num": ballot_num,
+                                "log_index": smallest_log_index,
+                            },
+                        )
+                    )
             return
 
         log_index = pl.get("log_index")
@@ -117,12 +125,16 @@ async def setup(k):
             if sender == k and data.get("song"):
                 proposals[(log_index, sender_ballot_num)] = make_O(api_op, data["song"])
 
+            slot = ensure_log_slot(paxos_state, log_index)
             # if sender ballot number is higher than current promised, reply with PROMISE
-            if sender_ballot_num > paxos_state[log_index]["ballot_num"]:
-                promised_num = paxos_state[log_index]["accept_num"]
-                promised_op = accept_val_to_op(paxos_state[log_index]["accept_val"])
-                paxos_state[log_index]["ballot_num"] = sender_ballot_num
-
+            if incoming_ballot_wins(sender_ballot_num, slot["ballot_num"]):
+                promised_num = slot["accept_num"]
+                promised_op = accept_val_to_op(slot["accept_val"])
+                paxos_state[log_index] = {
+                    "ballot_num": sender_ballot_num,
+                    "accept_num": None,
+                    "accept_val": None
+                }
                 # include promised num and op in PROMISE message to inform sender of accepted value
                 await send_message(
                     sender,
@@ -270,8 +282,10 @@ async def setup(k):
             sender_ballot_num = pl["ballot_num"]
             O = pl["O"]
 
+            slot = ensure_log_slot(paxos_state, log_index)
+
             # if student has promised to higher ballot number for current log index, ignore
-            if paxos_state[log_index]["ballot_num"] > sender_ballot_num:
+            if promised_blocks_accept(slot["ballot_num"], sender_ballot_num):
                 return
 
             paxos_state[log_index]["ballot_num"] = sender_ballot_num
@@ -331,6 +345,7 @@ async def setup(k):
             elif op == "DELETE" and op in playlist:
                 playlist.remove(song)
 
+            ensure_log_slot(paxos_state, log_index)
             # update paxos state
             paxos_state[log_index] = {
                 "ballot_num": pl["ballot_num"],
