@@ -121,11 +121,8 @@ async def setup(k):
             if sender_ballot_num > paxos_state[log_index]["ballot_num"]:
                 promised_num = paxos_state[log_index]["accept_num"]
                 promised_op = accept_val_to_op(paxos_state[log_index]["accept_val"])
-                paxos_state[log_index] = {
-                    "ballot_num": sender_ballot_num,
-                    "accept_num": None,
-                    "accept_val": None
-                }
+                paxos_state[log_index]["ballot_num"] = sender_ballot_num
+
                 # include promised num and op in PROMISE message to inform sender of accepted value
                 await send_message(
                     sender,
@@ -277,6 +274,10 @@ async def setup(k):
             if paxos_state[log_index]["ballot_num"] > sender_ballot_num:
                 return
 
+            paxos_state[log_index]["ballot_num"] = sender_ballot_num
+            paxos_state[log_index]["accept_num"] = sender_ballot_num
+            paxos_state[log_index]["accept_val"] = parse_O(O)
+
             await send_message(
                 sender,
                 k,
@@ -324,10 +325,10 @@ async def setup(k):
             op, song = parse_O(O)
             accept_val = (op, song)
 
-            # perform operation
-            if op == "ADD":
+            # add or delete only if in/not in playlist
+            if op == "ADD" and op not in playlist:
                 playlist.add(song)
-            elif op == "DELETE":
+            elif op == "DELETE" and op in playlist:
                 playlist.remove(song)
 
             # update paxos state
