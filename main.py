@@ -288,6 +288,10 @@ async def setup(k):
             if promised_blocks_accept(slot["ballot_num"], sender_ballot_num):
                 return
 
+            paxos_state[log_index]["ballot_num"] = sender_ballot_num
+            paxos_state[log_index]["accept_num"] = sender_ballot_num
+            paxos_state[log_index]["accept_val"] = parse_O(O)
+
             await send_message(
                 sender,
                 k,
@@ -308,14 +312,14 @@ async def setup(k):
             # initialize accept responses for this proposal
             if (log_index, sender_ballot_num) not in accepts:
                 accepts[(log_index, sender_ballot_num)] = [k]
-            accept_responses = accepts[(log_index, sender_ballot_num)]
+            accept_responses = set(accepts[(log_index, sender_ballot_num)])
 
             # already reached quorum
             if len(accept_responses) >= 4 and k in accept_responses:
                 return
 
             # add student's acceptance to responses, still waiting for quorum
-            accept_responses.append(sender)
+            accept_responses.add(sender)
             if len(accept_responses) < 4 or k not in accept_responses:
                 return
 
@@ -335,10 +339,10 @@ async def setup(k):
             op, song = parse_O(O)
             accept_val = (op, song)
 
-            # perform operation
-            if op == "ADD":
+            # add or delete only if in/not in playlist
+            if op == "ADD" and op not in playlist:
                 playlist.add(song)
-            elif op == "DELETE":
+            elif op == "DELETE" and op in playlist:
                 playlist.remove(song)
 
             ensure_log_slot(paxos_state, log_index)

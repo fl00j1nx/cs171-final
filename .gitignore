@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .env
 .env.*
+finvenv171
 student_*.pid
 playlist_*.txt
 changes_*.log
