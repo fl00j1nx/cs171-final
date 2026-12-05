@@ -25,6 +25,31 @@ def accept_val_to_op(accept_val):
     return make_O(*accept_val)
 
 
+def ensure_log_slot(paxos_state, log_index):
+    if log_index not in paxos_state:
+        paxos_state[log_index] = {
+            "ballot_num": None,
+            "accept_num": None,
+            "accept_val": None,
+        }
+    return paxos_state[log_index]
+
+
+def next_ballot(ballot_num):
+    return (ballot_num if ballot_num is not None else 0) + 1
+
+
+def incoming_ballot_wins(incoming, promised_ballot_num):
+    promised = promised_ballot_num if promised_ballot_num is not None else -1
+    return incoming > promised
+
+
+def promised_blocks_accept(promised_ballot_num, accept_ballot_num):
+    if promised_ballot_num is None:
+        return False
+    return promised_ballot_num > accept_ballot_num
+
+
 async def send_message(dest_k, sender, payload):
     extra = dict(payload)
     op = extra.pop("op", "")
