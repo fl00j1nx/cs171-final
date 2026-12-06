@@ -8,6 +8,7 @@ from utilities import (
     BASE_PORT,
     HOST,
     accept_val_to_op,
+    can_propose,
     ensure_log_slot,
     incoming_ballot_wins,
     make_O,
@@ -32,6 +33,9 @@ smallest_log_index = 0
 paused = False
 
 def propose_song(k, song, op):
+    if not can_propose(k, song, op):
+        return
+    op = op.upper()
     asyncio.run(send_message(k, k, {"op": op, "song": song}))
 
 def pause(k):
@@ -86,6 +90,8 @@ async def setup(k):
             return
         if api_op == "ADD" or api_op == "DELETE":
             song = data.get("song")
+            if not can_propose(k, song, api_op):
+                return
             if api_op == "ADD" and song in playlist or api_op == "DELETE" and song not in playlist:
                 return
             slot = ensure_log_slot(paxos_state, smallest_log_index)
@@ -95,18 +101,16 @@ async def setup(k):
             if sender == k:
                 # broadcast PREPARE message to all students
                 for student in STUDENTS:
-                    asyncio.run(
-                        await send_message(
-                            student,
-                            k,
-                            {
-                                "op": api_op,
-                                "msg": "PREPARE",
-                                "song": song,
-                                "ballot_num": ballot_num,
-                                "log_index": smallest_log_index,
-                            },
-                        )
+                    await send_message(
+                        student,
+                        k,
+                        {
+                            "op": api_op,
+                            "msg": "PREPARE",
+                            "song": song,
+                            "ballot_num": ballot_num,
+                            "log_index": smallest_log_index,
+                        },
                     )
             return
 
@@ -132,8 +136,8 @@ async def setup(k):
                 promised_op = accept_val_to_op(slot["accept_val"])
                 paxos_state[log_index] = {
                     "ballot_num": sender_ballot_num,
-                    "accept_num": None,
-                    "accept_val": None
+                    "accept_num": promised_num,
+                    "accept_val": slot["accept_val"]
                 }
                 # include promised num and op in PROMISE message to inform sender of accepted value
                 await send_message(

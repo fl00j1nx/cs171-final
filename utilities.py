@@ -19,6 +19,22 @@ def parse_O(O):
     return kind.upper(), song
 
 
+def can_propose(k, song, op):
+    op = op.upper()
+    song_digit = int(str(song)[k - 1])
+    dislike = song_digit == 3 or song_digit == 4
+    like = song_digit == 1 or song_digit == 2
+
+    # students who dislike song cannot add, students who like song cannot delete
+    if (op == "ADD" and dislike) or (op == "DELETE" and like):
+        return False
+
+    # indifferent students cannot propose
+    if song_digit == 0 or song_digit > 4:
+        return False
+    return True
+
+
 def accept_val_to_op(accept_val):
     if not accept_val:
         return None
