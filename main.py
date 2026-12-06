@@ -96,10 +96,10 @@ async def setup(k):
     init_student_files(k)
     print(f"Setting up student {k}")
 
-    async def send(dest, sender, payload, log_dest=None):
+    async def send(dest, sender, payload):
         wire = make_wire(sender, payload)
         wire["paxos_state"] = wire_paxos_state(paxos_state)
-        log_message_event(k, "SEND", wire, dest=log_dest if log_dest is not None else dest)
+        log_message_event(k, "SEND", wire, dest=dest)
         await send_message(dest, sender, payload, paxos_state)
 
     def apply_log_index(index):
@@ -181,7 +181,6 @@ async def setup(k):
                             "ballot_num": ballot_num,
                             "log_index": log_index,
                         },
-                        log_dest="ALL",
                     )
             return
 
@@ -286,7 +285,7 @@ async def setup(k):
             }
 
             for student in STUDENTS:
-                await send(student, k, {"msg": next_msg, **payload}, log_dest="ALL")
+                await send(student, k, {"msg": next_msg, **payload})
 
         # students receive VOTE REQUEST message
         if msg == "VOTE_REQUEST":
@@ -355,7 +354,7 @@ async def setup(k):
                     "O": O,
                 }
                 for student in STUDENTS:
-                    await send(student, k, {"msg": "ACCEPT", **payload}, log_dest="ALL")
+                    await send(student, k, {"msg": "ACCEPT", **payload})
 
         # proposer sends ACCEPT message to students
         if msg == "ACCEPT":
@@ -410,7 +409,7 @@ async def setup(k):
                 "O": O,
             }
             for student in STUDENTS:
-                await send(student, k, {"msg": "DECIDE", **payload}, log_dest="ALL")
+                await send(student, k, {"msg": "DECIDE", **payload})
 
         # students receive DECIDE message
         if msg == "DECIDE":
