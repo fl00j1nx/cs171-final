@@ -87,7 +87,6 @@ async def setup(k):
     proposals = {}
     curr_votes = {}
     accepts = {}
-    decisions = {}
     round = 0
 
     with open(pid_path(k), "w") as f:
@@ -161,27 +160,27 @@ async def setup(k):
                 return
             if api_op == "ADD" and song in playlist or api_op == "DELETE" and song not in playlist:
                 return
-            # only propose if student is sender
-            if sender == k:
-                log_index = smallest_log_index
-                slot = ensure_log_slot(paxos_state, smallest_log_index)
-                promised_ballot = normalize_ballot(slot["ballot_num"], 0)
-                promised_round = promised_ballot[0] if promised_ballot is not None else 0
-                round = max(round, promised_round) + 1
-                ballot_num = (round, k)
-                # broadcast PREPARE message to all students
-                for student in STUDENTS:
-                    await send(
-                        student,
-                        k,
-                        {
-                            "op": api_op,
-                            "msg": "PREPARE",
-                            "song": song,
-                            "ballot_num": ballot_num,
-                            "log_index": log_index,
-                        },
-                    )
+
+            log_index = smallest_log_index
+            slot = ensure_log_slot(paxos_state, smallest_log_index)
+            promised_ballot = normalize_ballot(slot["ballot_num"], 0)
+            promised_round = promised_ballot[0] if promised_ballot is not None else 0
+            round = max(round, promised_round) + 1
+            ballot_num = (round, k)
+            # broadcast PREPARE message to all students
+            for student in STUDENTS:
+                await send(
+                    student,
+                    k,
+                    {
+                        "op": api_op,
+                        "msg": "PREPARE",
+                        "song": song,
+                        "ballot_num": ballot_num,
+                        "log_index": log_index,
+                    },
+                )
+
             return
 
         log_index = pl["log_index"]
@@ -204,6 +203,8 @@ async def setup(k):
         # students receive PREPARE message
         if msg == "PREPARE":
             sender_ballot_num = pl["ballot_num"]
+
+            # store proposed value in proposals in case VOTE_REQUEST is sent later
             if sender == k and data.get("song"):
                 proposals[(log_index, sender_ballot_num)] = make_O(api_op, data["song"])
 
@@ -268,8 +269,6 @@ async def setup(k):
             else:
                 next_msg = "VOTE_REQUEST"
                 O = proposals.get((log_index, sender_ballot_num))
-                if not O and data.get("song"):
-                    O = make_O(api_op, data["song"])
 
                 # proposing new value: [O, deadline, responses]
                 curr_votes[(log_index, sender_ballot_num)] = (
