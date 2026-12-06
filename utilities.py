@@ -52,19 +52,34 @@ def ensure_log_slot(paxos_state, log_index):
     return paxos_state[log_index]
 
 
+def normalize_ballot(ballot, sender):
+    """Coerce wire/test ballots to (round, proposer_id). JSON uses lists; legacy tests may use ints."""
+    if ballot is None:
+        return None
+    if isinstance(ballot, int):
+        return (ballot, sender)
+    return tuple(ballot)
+
+
 def next_ballot(ballot_num, student_id):
-    return ((ballot_num if ballot_num is not None else 0) + 1, student_id)
+    round_num = ballot_num[0] if ballot_num is not None else 0
+    return (round_num + 1, student_id)
 
 
 def incoming_ballot_wins(incoming, promised_ballot_num):
-    promised = promised_ballot_num if promised_ballot_num is not None else -1
+    if promised_ballot_num is None:
+        return True
+    incoming = normalize_ballot(incoming, 0)
+    promised = normalize_ballot(promised_ballot_num, 0)
     return incoming > promised
 
 
 def promised_blocks_accept(promised_ballot_num, accept_ballot_num):
     if promised_ballot_num is None:
         return False
-    return promised_ballot_num > accept_ballot_num
+    promised = normalize_ballot(promised_ballot_num, 0)
+    accept = normalize_ballot(accept_ballot_num, 0)
+    return promised > accept
 
 
 def playlist_path(k):

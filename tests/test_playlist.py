@@ -95,7 +95,11 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def local_request(self, op, song, sender=1):
         await self.receive(sender=sender, op=op, song=song)
 
-    async def prepare(self, sender=2, ballot=1, index=0, **kwargs):
+    async def prepare(self, sender=2, ballot=None, index=0, **kwargs):
+        if ballot is None:
+            ballot = (1, sender)
+        elif isinstance(ballot, int):
+            ballot = (ballot, sender)
         await self.receive("PREPARE", sender, ballot_num=ballot, log_index=index, **kwargs)
 
     async def accept(self, ballot=(1, 1), index=0, operation="ADD 15555"):
@@ -112,7 +116,6 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([2], [destination for destination, _ in self.messages("PROMISE")])
 
     async def test_local_request_broadcasts_prepare(self):
-        main.paxos_state[0]["ballot_num"] = 0
         await self.local_request("ADD", "15555", sender=1)
         self.assertEqual(set(range(2, 6)), {k for k, _ in self.messages("PREPARE")} - {1})
 
@@ -128,7 +131,6 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(op=op, song=song, playlist=playlist):
                 self.send.reset_mock()
                 main.playlist = set(playlist)
-                main.paxos_state[0]["ballot_num"] = 0
                 await self.local_request(op, song, sender=1)
                 self.send.assert_not_awaited()
 
@@ -190,10 +192,9 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([expected], [p["vote"] for _, p in self.messages("VOTE_REPLY")])
 
     async def start_vote(self):
-        main.paxos_state[0]["ballot_num"] = 0
         await self.local_request("ADD", "15555", sender=1)
         await self.receive(
-            "PREPARE", 1, op="ADD", song="15555", ballot_num=1, log_index=0,
+            "PREPARE", 1, op="ADD", song="15555", ballot_num=(1, 1), log_index=0,
         )
         for sender in (1, 2):
             await self.receive(
@@ -210,10 +211,9 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 return
 
         self.send.side_effect = send_to_live_node
-        main.paxos_state[0]["ballot_num"] = 0
         await self.local_request("ADD", "15555", sender=1)
         await self.receive(
-            "PREPARE", 1, op="ADD", song="15555", ballot_num=1, log_index=0,
+            "PREPARE", 1, op="ADD", song="15555", ballot_num=(1, 1), log_index=0,
         )
         for sender in (1, 3):
             await self.receive(

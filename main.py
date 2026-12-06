@@ -11,12 +11,11 @@ from utilities import (
     append_changelog,
     can_propose,
     ensure_log_slot,
-    incoming_ballot_wins,
     init_student_files,
     log_message_event,
     make_O,
     make_wire,
-    next_ballot,
+    normalize_ballot,
     parse_O,
     pid_path,
     promised_blocks_accept,
@@ -142,7 +141,7 @@ async def setup(k):
         pl = data.get("payload", {})
         for field in ("ballot_num", "accept_num"):
             if pl.get(field) is not None:
-                pl[field] = tuple(pl[field])
+                pl[field] = normalize_ballot(pl[field], sender)
         writer.close()
 
         if not paused:
@@ -166,7 +165,8 @@ async def setup(k):
             if sender == k:
                 log_index = smallest_log_index
                 slot = ensure_log_slot(paxos_state, smallest_log_index)
-                promised_round = slot["ballot_num"][0] if slot["ballot_num"] is not None else 0
+                promised_ballot = normalize_ballot(slot["ballot_num"], 0)
+                promised_round = promised_ballot[0] if promised_ballot is not None else 0
                 round = max(round, promised_round) + 1
                 ballot_num = (round, k)
                 # broadcast PREPARE message to all students
