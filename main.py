@@ -314,9 +314,10 @@ async def setup(k):
             O = pl["O"]
 
             # initialize accept responses for this proposal
-            if (log_index, sender_ballot_num) not in accepts:
-                accepts[(log_index, sender_ballot_num)] = [k]
-            accept_responses = set(accepts[(log_index, sender_ballot_num)])
+            if (log_index, sender_ballot_num, O) not in accepts:
+                accepts[(log_index, sender_ballot_num, O)] = set()
+            
+            accept_responses = accepts[(log_index, sender_ballot_num, O)]
 
             # already reached quorum
             if len(accept_responses) >= 4 and k in accept_responses:
