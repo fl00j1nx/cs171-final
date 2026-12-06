@@ -98,13 +98,13 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def prepare(self, sender=2, ballot=1, index=0, **kwargs):
         await self.receive("PREPARE", sender, ballot_num=ballot, log_index=index, **kwargs)
 
-    async def accept(self, ballot=1, index=0, operation="ADD 15555"):
+    async def accept(self, ballot=(1, 1), index=0, operation="ADD 15555"):
         await self.receive("ACCEPT", ballot_num=ballot, log_index=index, O=operation)
 
     async def accepted(self, sender, operation="ADD 15555"):
-        await self.receive("ACCEPTED", sender, ballot_num=1, log_index=0, O=operation)
+        await self.receive("ACCEPTED", sender, ballot_num=(1, 1), log_index=0, O=operation)
 
-    async def decide(self, index, operation, ballot=1):
+    async def decide(self, index, operation, ballot=(1, 1)):
         await self.receive("DECIDE", ballot_num=ballot, log_index=index, O=operation)
 
     async def test_first_prepare_gets_promise(self):
@@ -149,15 +149,14 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_message_log_records_prepare_and_promise(self):
-        main.paxos_state[0]["ballot_num"] = 0
         await self.prepare()
         log = (self.directory / "messages_1.log").read_text()
         self.assertIn("PREPARE", log)
         self.assertIn("PROMISE", log)
 
     async def test_lower_prepare_is_ignored(self):
-        main.paxos_state[0]["ballot_num"] = 2
-        await self.prepare(ballot=1)
+        main.paxos_state[0]["ballot_num"] = (2, 1)
+        await self.prepare(ballot=(1, 1))
         self.assertEqual([], self.messages("PROMISE"))
 
     async def test_fresh_log_slot_accepts_prepare(self):
@@ -168,8 +167,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_promise_quorum_includes_proposer_and_adopts_highest_acceptance(self):
         for sender, number, operation in [(2, 1, "ADD 15555"), (1, 2, "ADD 25555")]:
             await self.receive(
-                "PROMISE", sender, ballot_num=3, log_index=0,
-                accept_num=number, accept_op=operation,
+                "PROMISE", sender, ballot_num=(3, 1), log_index=0,
+                accept_num=(number, 1), accept_op=operation,
             )
             if sender == 2:
                 self.assertEqual([], self.messages("ACCEPT"))
@@ -187,7 +186,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         for operation, expected in cases:
             with self.subTest(operation=operation):
                 self.send.reset_mock()
-                await self.receive("VOTE_REQUEST", ballot_num=1, log_index=0, O=operation)
+                await self.receive("VOTE_REQUEST", ballot_num=(1, 1), log_index=0, O=operation)
                 self.assertEqual([expected], [p["vote"] for _, p in self.messages("VOTE_REPLY")])
 
     async def start_vote(self):
@@ -198,12 +197,12 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         )
         for sender in (1, 2):
             await self.receive(
-                "PROMISE", sender, ballot_num=1, log_index=0, accept_num=None,
+                "PROMISE", sender, ballot_num=(1, 1), log_index=0, accept_num=None,
             )
         self.assertEqual(5, len(self.messages("VOTE_REQUEST")))
 
     async def vote(self, sender, vote):
-        await self.receive("VOTE_REPLY", sender, ballot_num=1, log_index=0, O="ADD 15555", vote=vote)
+        await self.receive("VOTE_REPLY", sender, ballot_num=(1, 1), log_index=0, O="ADD 15555", vote=vote)
 
     async def test_vote_broadcast_reaches_live_nodes_when_one_is_down(self):
         async def send_to_live_node(destination, sender, payload, *_, **__):
@@ -218,7 +217,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         )
         for sender in (1, 3):
             await self.receive(
-                "PROMISE", sender, ballot_num=1, log_index=0, accept_num=None,
+                "PROMISE", sender, ballot_num=(1, 1), log_index=0, accept_num=None,
             )
         self.assertTrue({1, 3, 4, 5}.issubset({k for k, _ in self.messages("VOTE_REQUEST")}))
 
@@ -247,22 +246,22 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], self.messages("ACCEPT"))
 
     async def test_accept_below_promise_is_ignored(self):
-        main.paxos_state[0]["ballot_num"] = 2
+        main.paxos_state[0]["ballot_num"] = (1, 2)
         await self.accept()
         self.assertEqual([], self.messages("ACCEPTED"))
 
     async def test_undecided_acceptance_is_reported_in_next_promise(self):
-        main.paxos_state[0]["ballot_num"] = 1
+        main.paxos_state[0]["ballot_num"] = (1, 1)
         await self.accept()
         self.assertEqual(1, len(self.messages("ACCEPTED")))
-        await self.prepare(ballot=2)
+        await self.prepare(ballot=(2, 1))
         _, promise = self.messages("PROMISE")[0]
-        self.assertEqual((1, "ADD 15555"), (promise["accept_num"], promise["accept_op"]))
+        self.assertEqual(((1, 1), "ADD 15555"), (promise["accept_num"], promise["accept_op"]))
 
     async def test_repeated_prepare_preserves_accepted_value(self):
-        main.paxos_state[0].update(ballot_num=1, accept_num=1, accept_val=("ADD", "15555"))
-        await self.prepare(ballot=2)
-        await self.prepare(ballot=3)
+        main.paxos_state[0].update(ballot_num=(1, 1), accept_num=(1, 1), accept_val=("ADD", "15555"))
+        await self.prepare(ballot=(2, 1))
+        await self.prepare(ballot=(3, 1))
         self.assertEqual(
             ["ADD 15555", "ADD 15555"],
             [p["accept_op"] for _, p in self.messages("PROMISE")],
@@ -290,7 +289,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_competing_decide_cannot_overwrite_committed_slot(self):
         await self.decide(0, "ADD 15555")
-        await self.decide(0, "ADD 25555", ballot=2)
+        await self.decide(0, "ADD 25555", ballot=(2, 1))
         self.assertNotIn("25555", {str(song) for song in main.playlist})
         self.assertEqual("15555", str(main.paxos_state[0]["accept_val"][1]))
 

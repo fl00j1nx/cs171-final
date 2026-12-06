@@ -52,8 +52,8 @@ def ensure_log_slot(paxos_state, log_index):
     return paxos_state[log_index]
 
 
-def next_ballot(ballot_num):
-    return (ballot_num if ballot_num is not None else 0) + 1
+def next_ballot(ballot_num, student_id):
+    return ((ballot_num if ballot_num is not None else 0) + 1, student_id)
 
 
 def incoming_ballot_wins(incoming, promised_ballot_num):
