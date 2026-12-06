@@ -62,7 +62,8 @@ async def setup(k):
     proposals = {}
     curr_votes = {}
     accepts = {}
-    local_round = 0
+    decisions = {}
+    round = 0
 
     with open(pid_path(k), "w") as f:
         f.write(str(os.getpid()))
@@ -71,7 +72,7 @@ async def setup(k):
 
     async def handle(reader, writer):
         global playlist, paxos_state, smallest_log_index, paused
-        nonlocal local_round
+        nonlocal round
 
         data = json.loads(await reader.read())
         api_op = data.get("op", "").upper()
@@ -83,13 +84,13 @@ async def setup(k):
                 pl[field] = tuple(pl[field])
         writer.close()
 
+        if api_op == "RESUME":
+            paused = False
+            return
         if paused:
             return
         if api_op == "PAUSE":
             paused = True
-            return
-        if api_op == "RESUME":
-            paused = False
             return
         if msg is None and api_op in ("ADD", "DELETE"):
             song = data.get("song")
@@ -99,10 +100,11 @@ async def setup(k):
                 return
             # only propose if student is sender
             if sender == k:
+                log_index = smallest_log_index
                 slot = ensure_log_slot(paxos_state, smallest_log_index)
                 promised_round = slot["ballot_num"][0] if slot["ballot_num"] is not None else 0
-                local_round = max(local_round, promised_round) + 1
-                ballot_num = (local_round, k)
+                round = max(round, promised_round) + 1
+                ballot_num = (round, k)
                 # broadcast PREPARE message to all students
                 for student in STUDENTS:
                     await send_message(
@@ -212,7 +214,11 @@ async def setup(k):
             }
 
             for student in STUDENTS:
-                await send_message(student, k, {"msg": next_msg, **payload})
+                try:
+                    await send_message(student, k, {"msg": next_msg, **payload})
+                except ConnectionError:
+                    continue
+
 
         # students receive VOTE REQUEST message
         if msg == "VOTE_REQUEST":
@@ -345,27 +351,28 @@ async def setup(k):
         # students receive DECIDE message
         if msg == "DECIDE":
             log_index = pl["log_index"]
-            O = pl["O"]
-            op, song = parse_O(O)
-            accept_val = (op, song)
+            if log_index < smallest_log_index:
+                return
 
-            # add or delete only if in/not in playlist
-            if op == "ADD" and op not in playlist:
-                playlist.add(song)
-            elif op == "DELETE" and op in playlist:
-                playlist.remove(song)
+            if log_index not in decisions:
+                decisions[log_index] = pl
 
-            ensure_log_slot(paxos_state, log_index)
-            # update paxos state
-            paxos_state[log_index] = {
-                "ballot_num": pl["ballot_num"],
-                "accept_num": pl["ballot_num"],
-                "accept_val": accept_val,
-            }
+            while smallest_log_index in decisions:
+                decision = decisions.pop(smallest_log_index)
+                op, song = parse_O(decision["O"])
 
-            # if this is the smallest log index, increment smallest log index
-            if log_index == smallest_log_index:
-                smallest_log_index += 1
+                if op == "ADD" and song not in playlist:
+                    playlist.add(song)
+                elif op == "DELETE" and song in playlist:
+                    playlist.remove(song)
+
+                paxos_state[log_index] = {
+                    "ballot_num": pl["ballot_num"],
+                    "accept_num": pl["ballot_num"],
+                    "accept_val": (op, song),
+                }
+
+                smallest_log_index+=1
 
     server = await asyncio.start_server(handle, HOST, BASE_PORT + k)
     await server.serve_forever()
