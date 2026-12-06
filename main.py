@@ -130,11 +130,7 @@ async def setup(k):
             if incoming_ballot_wins(sender_ballot_num, slot["ballot_num"]):
                 promised_num = slot["accept_num"]
                 promised_op = accept_val_to_op(slot["accept_val"])
-                paxos_state[log_index] = {
-                    "ballot_num": sender_ballot_num,
-                    "accept_num": None,
-                    "accept_val": None
-                }
+                slot["ballot_num"] = sender_ballot_num
                 # include promised num and op in PROMISE message to inform sender of accepted value
                 await send_message(
                     sender,
@@ -310,9 +306,10 @@ async def setup(k):
             O = pl["O"]
 
             # initialize accept responses for this proposal
-            if (log_index, sender_ballot_num) not in accepts:
-                accepts[(log_index, sender_ballot_num)] = [k]
-            accept_responses = set(accepts[(log_index, sender_ballot_num)])
+            if (log_index, sender_ballot_num, O) not in accepts:
+                accepts[(log_index, sender_ballot_num, O)] = set()
+            
+            accept_responses = accepts[(log_index, sender_ballot_num, O)]
 
             # already reached quorum
             if len(accept_responses) >= 4 and k in accept_responses:
