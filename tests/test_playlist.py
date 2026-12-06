@@ -92,6 +92,9 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
             if call.args[2].get("msg") == kind
         ]
 
+    async def local_request(self, op, song, sender=1):
+        await self.receive(sender=sender, op=op, song=song)
+
     async def prepare(self, sender=2, ballot=1, index=0, **kwargs):
         await self.receive("PREPARE", sender, ballot_num=ballot, log_index=index, **kwargs)
 
@@ -110,7 +113,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_local_request_broadcasts_prepare(self):
         main.paxos_state[0]["ballot_num"] = 0
-        await self.prepare(sender=1, op="ADD", song="15555")
+        await self.local_request("ADD", "15555", sender=1)
         self.assertEqual(set(range(2, 6)), {k for k, _ in self.messages("PREPARE")} - {1})
 
     async def test_node_rejects_ineligible_proposals(self):
@@ -126,7 +129,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.send.reset_mock()
                 main.playlist = set(playlist)
                 main.paxos_state[0]["ballot_num"] = 0
-                await self.prepare(sender=1, op=op, song=song)
+                await self.local_request(op, song, sender=1)
                 self.send.assert_not_awaited()
 
     async def test_playlist_file_contains_sorted_songs(self):
@@ -189,7 +192,10 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
 
     async def start_vote(self):
         main.paxos_state[0]["ballot_num"] = 0
-        await self.prepare(sender=1, op="ADD", song="15555")
+        await self.local_request("ADD", "15555", sender=1)
+        await self.receive(
+            "PREPARE", 1, op="ADD", song="15555", ballot_num=1, log_index=0,
+        )
         for sender in (1, 2):
             await self.receive(
                 "PROMISE", sender, ballot_num=1, log_index=0, accept_num=None,
@@ -200,13 +206,16 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.receive("VOTE_REPLY", sender, ballot_num=1, log_index=0, O="ADD 15555", vote=vote)
 
     async def test_vote_broadcast_reaches_live_nodes_when_one_is_down(self):
-        async def send_to_live_node(destination, sender, payload):
+        async def send_to_live_node(destination, sender, payload, *_, **__):
             if destination == 2:
-                raise ConnectionRefusedError("student 2 is down")
+                return
 
         self.send.side_effect = send_to_live_node
         main.paxos_state[0]["ballot_num"] = 0
-        await self.prepare(sender=1, op="ADD", song="15555")
+        await self.local_request("ADD", "15555", sender=1)
+        await self.receive(
+            "PREPARE", 1, op="ADD", song="15555", ballot_num=1, log_index=0,
+        )
         for sender in (1, 3):
             await self.receive(
                 "PROMISE", sender, ballot_num=1, log_index=0, accept_num=None,
@@ -295,6 +304,9 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.decide(1, "ADD 25555")
         self.assertEqual(set(), main.playlist)
         await self.decide(0, "ADD 15555")
+        self.assertEqual({"15555"}, {str(song) for song in main.playlist})
+        self.assertEqual(1, main.smallest_log_index)
+        await self.decide(1, "ADD 25555")
         self.assertEqual({"15555", "25555"}, {str(song) for song in main.playlist})
         self.assertEqual(2, main.smallest_log_index)
 

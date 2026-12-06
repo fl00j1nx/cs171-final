@@ -8,15 +8,21 @@ from utilities import (
     BASE_PORT,
     HOST,
     accept_val_to_op,
+    append_changelog,
     can_propose,
     ensure_log_slot,
     incoming_ballot_wins,
+    init_student_files,
+    log_message_event,
     make_O,
+    make_wire,
     next_ballot,
     parse_O,
     pid_path,
     promised_blocks_accept,
     send_message,
+    wire_paxos_state,
+    write_playlist,
 )
 
 STUDENTS = range(1, 6)
@@ -57,6 +63,24 @@ def killall():
             pass
         os.remove(path)
 
+    import subprocess
+
+    for k in STUDENTS:
+        port = BASE_PORT + k
+        try:
+            pids = subprocess.check_output(
+                ["lsof", "-ti", f":{port}"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue
+        for line in pids.split():
+            try:
+                os.kill(int(line), signal.SIGTERM)
+            except (ProcessLookupError, ValueError):
+                pass
+
 async def setup(k):
     global playlist, smallest_log_index, paused, paxos_state
 
@@ -68,7 +92,42 @@ async def setup(k):
     with open(pid_path(k), "w") as f:
         f.write(str(os.getpid()))
 
+    init_student_files(k)
     print(f"Setting up student {k}")
+
+    async def send(dest, sender, payload, log_dest=None):
+        wire = make_wire(sender, payload)
+        wire["paxos_state"] = wire_paxos_state(paxos_state)
+        log_message_event(k, "SEND", wire, dest=log_dest if log_dest is not None else dest)
+        await send_message(dest, sender, payload, paxos_state)
+
+    def apply_log_index(index):
+        global smallest_log_index, playlist
+
+        # if multiple DECIDE messages are received for the same log index, only apply once
+        if index != smallest_log_index or index not in paxos_state:
+            return
+            
+        accept_val = paxos_state[index]["accept_val"]
+        if accept_val is None:
+            return
+        op, song = accept_val
+        if op == "ADD" and song not in playlist:
+            playlist.add(song)
+        elif op == "DELETE" and song in playlist:
+            playlist.remove(song)
+        append_changelog(k, index, op, song)
+        smallest_log_index += 1
+        write_playlist(k, playlist)
+
+    def apply_from_smallest():
+        global smallest_log_index, playlist
+        while (
+            smallest_log_index in paxos_state
+            and paxos_state[smallest_log_index]["accept_val"] is not None
+        ):
+            apply_log_index(smallest_log_index)
+        write_playlist(k, playlist)
 
     async def handle(reader, writer):
         global playlist, paxos_state, smallest_log_index, paused
@@ -80,15 +139,18 @@ async def setup(k):
         pl = data.get("payload", {})
         writer.close()
 
-        if paused:
-            return
+        if not paused:
+            log_message_event(k, "RECV", data)
+
         if api_op == "PAUSE":
             paused = True
             return
         if api_op == "RESUME":
             paused = False
             return
-        if api_op == "ADD" or api_op == "DELETE":
+        if paused:
+            return
+        if (api_op == "ADD" or api_op == "DELETE") and not msg:
             song = data.get("song")
             if not can_propose(k, song, api_op):
                 return
@@ -101,7 +163,7 @@ async def setup(k):
             if sender == k:
                 # broadcast PREPARE message to all students
                 for student in STUDENTS:
-                    await send_message(
+                    await send(
                         student,
                         k,
                         {
@@ -111,10 +173,20 @@ async def setup(k):
                             "ballot_num": ballot_num,
                             "log_index": smallest_log_index,
                         },
+                        log_dest="ALL",
                     )
             return
 
-        log_index = pl.get("log_index")
+        log_index = pl["log_index"]
+
+        # recovery mechanism after student failure
+        if log_index > smallest_log_index:
+            for i in range(smallest_log_index, log_index):
+                sender_paxos_state = data.get("paxos_state", {}).get(str(i), {})
+                if sender_paxos_state:
+                    paxos_state[i] = sender_paxos_state
+            apply_from_smallest()
+
         O = pl.get("O")
         op = song = None
 
@@ -124,7 +196,6 @@ async def setup(k):
 
         # students receive PREPARE message
         if msg == "PREPARE":
-            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             if sender == k and data.get("song"):
                 proposals[(log_index, sender_ballot_num)] = make_O(api_op, data["song"])
@@ -140,7 +211,7 @@ async def setup(k):
                     "accept_val": slot["accept_val"]
                 }
                 # include promised num and op in PROMISE message to inform sender of accepted value
-                await send_message(
+                await send(
                     sender,
                     k,
                     {
@@ -154,7 +225,6 @@ async def setup(k):
 
         # proposer waits for all promise messages
         if msg == "PROMISE":
-            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             if (log_index, sender_ballot_num) not in promises:
                 promises[(log_index, sender_ballot_num)] = {}
@@ -207,11 +277,10 @@ async def setup(k):
             }
 
             for student in STUDENTS:
-                await send_message(student, k, {"msg": next_msg, **payload})
+                await send(student, k, {"msg": next_msg, **payload}, log_dest="ALL")
 
         # students receive VOTE REQUEST message
         if msg == "VOTE_REQUEST":
-            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             O = pl["O"]
             op, song = parse_O(O)
@@ -230,11 +299,10 @@ async def setup(k):
             else:
                 payload["vote"] = "YES"
 
-            await send_message(sender, k, {"msg": "VOTE_REPLY", **payload})
+            await send(sender, k, {"msg": "VOTE_REPLY", **payload})
 
         # if 2 other students send YES VOTE REPLY --> proceed with operation O
         if msg == "VOTE_REPLY":
-            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             O = pl["O"]
 
@@ -278,11 +346,10 @@ async def setup(k):
                     "O": O,
                 }
                 for student in STUDENTS:
-                    await send_message(student, k, {"msg": "ACCEPT", **payload})
+                    await send(student, k, {"msg": "ACCEPT", **payload}, log_dest="ALL")
 
         # proposer sends ACCEPT message to students
         if msg == "ACCEPT":
-            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             O = pl["O"]
 
@@ -296,7 +363,7 @@ async def setup(k):
             paxos_state[log_index]["accept_num"] = sender_ballot_num
             paxos_state[log_index]["accept_val"] = parse_O(O)
 
-            await send_message(
+            await send(
                 sender,
                 k,
                 {
@@ -309,7 +376,6 @@ async def setup(k):
 
         # if 3 other students send ACCEPT, broadcast DECIDE
         if msg == "ACCEPTED":
-            log_index = pl["log_index"]
             sender_ballot_num = pl["ballot_num"]
             O = pl["O"]
 
@@ -335,32 +401,22 @@ async def setup(k):
                 "O": O,
             }
             for student in STUDENTS:
-                await send_message(student, k, {"msg": "DECIDE", **payload})
+                await send(student, k, {"msg": "DECIDE", **payload}, log_dest="ALL")
 
         # students receive DECIDE message
         if msg == "DECIDE":
-            log_index = pl["log_index"]
             O = pl["O"]
             op, song = parse_O(O)
             accept_val = (op, song)
 
-            # add or delete only if in/not in playlist
-            if op == "ADD" and op not in playlist:
-                playlist.add(song)
-            elif op == "DELETE" and op in playlist:
-                playlist.remove(song)
-
-            ensure_log_slot(paxos_state, log_index)
-            # update paxos state
-            paxos_state[log_index] = {
-                "ballot_num": pl["ballot_num"],
-                "accept_num": pl["ballot_num"],
-                "accept_val": accept_val,
-            }
-
-            # if this is the smallest log index, increment smallest log index
-            if log_index == smallest_log_index:
-                smallest_log_index += 1
+            slot = ensure_log_slot(paxos_state, log_index)
+            if slot["accept_val"] is None:
+                paxos_state[log_index] = {
+                    "ballot_num": pl["ballot_num"],
+                    "accept_num": pl["ballot_num"],
+                    "accept_val": accept_val,
+                }
+            apply_log_index(log_index)
 
     server = await asyncio.start_server(handle, HOST, BASE_PORT + k)
     await server.serve_forever()
