@@ -98,8 +98,6 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def prepare(self, sender=2, ballot=None, index=0, **kwargs):
         if ballot is None:
             ballot = (1, sender)
-        elif isinstance(ballot, int):
-            ballot = (ballot, sender)
         await self.receive("PREPARE", sender, ballot_num=ballot, log_index=index, **kwargs)
 
     async def accept(self, ballot=(1, 1), index=0, operation="ADD 15555"):
