@@ -3,27 +3,27 @@
 NODE ?=
 SONG ?=
 
-start:
-	python main.py
+start: killall
+	python3 main.py
 
 add:
 	@test -n "$(NODE)" -a -n "$(SONG)" || (echo "usage: make add NODE=k SONG=song"; exit 1)
-	python main.py add $(NODE) "$(SONG)"
+	python3 main.py add $(NODE) "$(SONG)"
 
 delete:
 	@test -n "$(NODE)" -a -n "$(SONG)" || (echo "usage: make delete NODE=k SONG=song"; exit 1)
-	python main.py delete $(NODE) "$(SONG)"
+	python3 main.py delete $(NODE) "$(SONG)"
 
 pause:
 	@test -n "$(NODE)" || (echo "usage: make pause NODE=k"; exit 1)
-	python main.py pause $(NODE)
+	python3 main.py pause $(NODE)
 
 resume:
 	@test -n "$(NODE)" || (echo "usage: make resume NODE=k"; exit 1)
-	python main.py resume $(NODE)
+	python3 main.py resume $(NODE)
 
 killall:
-	python main.py killall
+	python3 main.py killall
 
 clean:
 	rm -f student_*.pid *.log *.txt
