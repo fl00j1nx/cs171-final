@@ -1,0 +1,19 @@
+[20:17:57] RECEIVED PREPARE        from=1 ballot=(1, 1) index=0
+[20:17:57] SENT     PROMISE        to=1 ballot=(1, 1) index=0 accept_num=-1 accept_op=NULL
+[20:18:05] RECEIVED VOTE_REQUEST   from=1 ballot=(1, 1) index=0 op=ADD song=23489
+[20:18:05] SENT     VOTE_REPLY     to=1 ballot=(1, 1) index=0 op=ADD song=23489 vote=YES
+[20:18:21] RECEIVED ACCEPT         from=1 ballot=(1, 1) index=0 op=ADD song=23489
+[20:18:21] SENT     ACCEPTED       to=1 ballot=(1, 1) index=0 op=ADD song=23489
+[20:18:34] RECEIVED DECIDE         from=1 ballot=(1, 1) index=0 op=ADD song=23489
+[20:20:37] RECEIVED PREPARE        from=2 ballot=(1, 2) index=1
+[20:20:37] SENT     PROMISE        to=2 ballot=(1, 2) index=1 accept_num=-1 accept_op=NULL
+[20:20:41] RECEIVED PREPARE        from=2 ballot=(2, 2) index=1
+[20:20:41] SENT     PROMISE        to=2 ballot=(2, 2) index=1 accept_num=-1 accept_op=NULL
+[20:20:44] RECEIVED VOTE_REQUEST   from=2 ballot=(1, 2) index=1 op=ADD song=51555
+[20:20:44] SENT     VOTE_REPLY     to=2 ballot=(1, 2) index=1 op=ADD song=51555 vote=YES
+[20:20:47] RECEIVED VOTE_REQUEST   from=2 ballot=(2, 2) index=1 op=ADD song=51556
+[20:20:47] SENT     VOTE_REPLY     to=2 ballot=(2, 2) index=1 op=ADD song=51556 vote=YES
+[20:20:54] RECEIVED ACCEPT         from=2 ballot=(1, 2) index=1 op=ADD song=51555
+[20:20:57] RECEIVED ACCEPT         from=2 ballot=(2, 2) index=1 op=ADD song=51556
+[20:20:57] SENT     ACCEPTED       to=2 ballot=(2, 2) index=1 op=ADD song=51556
+[20:21:11] RECEIVED DECIDE         from=2 ballot=(2, 2) index=1 op=ADD song=51556

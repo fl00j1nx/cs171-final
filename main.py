@@ -158,7 +158,7 @@ async def setup(k):
             if api_op == "ADD" and song in playlist or api_op == "DELETE" and song not in playlist:
                 return
 
-            log_index = smallest_log_index
+            # calculates ballot number (round, student id)
             slot = get_log_slot(paxos_state, smallest_log_index)
             promised_ballot = normalize_ballot(slot["ballot_num"])
             promised_round = promised_ballot[0] if promised_ballot is not None else 0
@@ -175,7 +175,7 @@ async def setup(k):
                         "msg": "PREPARE",
                         "song": song,
                         "ballot_num": ballot_num,
-                        "log_index": log_index,
+                        "log_index": smallest_log_index,
                     },
                 )
 
