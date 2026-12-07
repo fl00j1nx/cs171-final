@@ -288,8 +288,11 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_competing_decide_cannot_overwrite_committed_slot(self):
         await self.decide(0, "ADD 15555")
         await self.decide(0, "ADD 25555", ballot=(2, 1))
-        self.assertNotIn("25555", {str(song) for song in main.playlist})
-        self.assertEqual("15555", str(main.paxos_state[0]["accept_val"][1]))
+        self.assertEqual({"15555"}, main.playlist)
+        self.assertEqual(
+            "0 ADD 15555\n",
+            (self.directory / "changes_1.log").read_text(),
+        )
 
     async def test_duplicate_delete_is_idempotent(self):
         await self.decide(0, "ADD 13555")
@@ -300,12 +303,14 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_later_decision_cannot_apply_before_missing_entry(self):
         await self.decide(1, "ADD 25555")
         self.assertEqual(set(), main.playlist)
+        self.assertEqual(0, main.smallest_log_index)
         await self.decide(0, "ADD 15555")
-        self.assertEqual({"15555"}, {str(song) for song in main.playlist})
-        self.assertEqual(1, main.smallest_log_index)
-        await self.decide(1, "ADD 25555")
-        self.assertEqual({"15555", "25555"}, {str(song) for song in main.playlist})
+        self.assertEqual({"15555", "25555"}, main.playlist)
         self.assertEqual(2, main.smallest_log_index)
+        self.assertEqual(
+            "0 ADD 15555\n1 ADD 25555\n",
+            (self.directory / "changes_1.log").read_text(),
+        )
 
     async def test_pause_ignores_protocol_messages(self):
         await self.receive(sender=1, op="PAUSE")
