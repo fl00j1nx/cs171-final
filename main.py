@@ -87,6 +87,7 @@ async def setup(k):
     proposals = {}
     curr_votes = {}
     accepts = {}
+    decides = {}
     round = 0
 
     with open(pid_path(k), "w") as f:
@@ -96,6 +97,7 @@ async def setup(k):
     print(f"Setting up student {k}")
 
     async def send(dest, sender, payload):
+        payload = {**payload, "decides": decides.copy()}
         wire = make_wire(sender, payload)
         wire["paxos_state"] = wire_paxos_state(paxos_state)
         log_message_event(k, "SEND", wire, dest=dest)
@@ -104,14 +106,12 @@ async def setup(k):
     def apply_log_index(index):
         global smallest_log_index, playlist
 
-        # idempotency for same log index
-        if index != smallest_log_index or index not in paxos_state:
+        # if multiple DECIDE messages are received for the same log index, only apply once
+        if index != smallest_log_index or index not in decides:
             return
+
+        op, song = decides[index]
             
-        accept_val = paxos_state[index]["accept_val"]
-        if accept_val is None:
-            return
-        op, song = accept_val
         if op == "ADD" and song not in playlist:
             playlist.add(song)
         elif op == "DELETE" and song in playlist:
@@ -123,10 +123,7 @@ async def setup(k):
 
     def recover_songs():
         global smallest_log_index, playlist
-        while (
-            smallest_log_index in paxos_state
-            and paxos_state[smallest_log_index]["accept_val"] is not None
-        ):
+        while smallest_log_index in decides:
             apply_log_index(smallest_log_index)
 
     async def handle(reader, writer):
@@ -188,10 +185,13 @@ async def setup(k):
 
         # recovery mechanism after student failure
         if log_index > smallest_log_index:
-            for i in range(smallest_log_index, log_index):
-                sender_paxos_state = data.get("paxos_state", {}).get(str(i), {})
-                if sender_paxos_state:
-                    paxos_state[i] = sender_paxos_state
+            sender_decides = pl.get("decides", {})
+            for index in range(smallest_log_index, log_index):
+                operation = sender_decides.get(str(index))
+                if operation is not None and index not in decides:
+                    op, song = operation
+                    decides[index] = (op, song)
+
             recover_songs()
 
         O = pl.get("O")
@@ -415,18 +415,9 @@ async def setup(k):
 
         # students receive DECIDE message
         if msg == "DECIDE":
-            O = pl["O"]
-            op, song = parse_O(O)
-            accept_val = (op, song)
-
-            slot = get_log_slot(paxos_state, log_index)
-            if slot["accept_val"] is None:
-                paxos_state[log_index] = {
-                    "ballot_num": pl["ballot_num"],
-                    "accept_num": pl["ballot_num"],
-                    "accept_val": accept_val,
-                }
-            apply_log_index(log_index)
+            if log_index not in decides:
+                decides[log_index] = parse_O(pl["O"])
+            recover_songs()
 
     server = await asyncio.start_server(handle, HOST, BASE_PORT + k)
     await server.serve_forever()
