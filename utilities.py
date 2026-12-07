@@ -159,6 +159,19 @@ def wire_paxos_state(paxos_state):
     }
 
 
+def paxos_slot_from_wire(slot):
+    accept_val = slot.get("accept_val")
+    if accept_val:
+        accept_val = tuple(accept_val)
+    ballot_num = normalize_ballot(slot["ballot_num"]) if slot.get("ballot_num") is not None else None
+    accept_num = normalize_ballot(slot["accept_num"]) if slot.get("accept_num") is not None else None
+    return {
+        "ballot_num": ballot_num,
+        "accept_num": accept_num,
+        "accept_val": accept_val,
+    }
+
+
 def make_wire(sender, payload):
     extra = dict(payload)
     op = extra.pop("op", "")

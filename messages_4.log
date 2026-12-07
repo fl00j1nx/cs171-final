@@ -1,0 +1,26 @@
+[12:51:11] RECEIVED PREPARE        from=1 ballot=(1, 1) index=0
+[12:51:11] SENT     PROMISE        to=1 ballot=(1, 1) index=0 accept_num=-1 accept_op=NULL
+[12:51:19] RECEIVED VOTE_REQUEST   from=1 ballot=(1, 1) index=0 op=ADD song=15555
+[12:51:19] SENT     VOTE_REPLY     to=1 ballot=(1, 1) index=0 op=ADD song=15555 vote=YES
+[12:51:31] RECEIVED ACCEPT         from=1 ballot=(1, 1) index=0 op=ADD song=15555
+[12:51:31] SENT     ACCEPTED       to=1 ballot=(1, 1) index=0 op=ADD song=15555
+[12:51:45] RECEIVED DECIDE         from=1 ballot=(1, 1) index=0 op=ADD song=15555
+[12:53:00] RECEIVED PREPARE        from=2 ballot=(1, 2) index=1
+[12:53:00] SENT     PROMISE        to=2 ballot=(1, 2) index=1 accept_num=-1 accept_op=NULL
+[12:53:08] RECEIVED VOTE_REQUEST   from=2 ballot=(1, 2) index=1 op=ADD song=31555
+[12:53:08] SENT     VOTE_REPLY     to=2 ballot=(1, 2) index=1 op=ADD song=31555 vote=YES
+[12:53:24] RECEIVED ACCEPT         from=2 ballot=(1, 2) index=1 op=ADD song=31555
+[12:53:24] SENT     ACCEPTED       to=2 ballot=(1, 2) index=1 op=ADD song=31555
+[12:53:39] RECEIVED DECIDE         from=2 ballot=(1, 2) index=1 op=ADD song=31555
+[12:54:19] RECEIVED PREPARE        from=1 ballot=(2, 1) index=2
+[12:54:19] SENT     PROMISE        to=1 ballot=(2, 1) index=2 accept_num=-1 accept_op=NULL
+[12:54:26] RECEIVED VOTE_REQUEST   from=1 ballot=(2, 1) index=2 op=DELETE song=31555
+[12:54:26] SENT     VOTE_REPLY     to=1 ballot=(2, 1) index=2 op=DELETE song=31555 vote=YES
+[12:54:41] RECEIVED ACCEPT         from=1 ballot=(2, 1) index=2 op=DELETE song=31555
+[12:54:41] SENT     ACCEPTED       to=1 ballot=(2, 1) index=2 op=DELETE song=31555
+[12:54:55] RECEIVED DECIDE         from=1 ballot=(2, 1) index=2 op=DELETE song=31555
+[12:56:06] RECEIVED PREPARE        from=3 ballot=(1, 3) index=0
+[12:56:06] SENT     PROMISE        to=3 ballot=(1, 3) index=0 accept_num=(1, 1) accept_op=ADD 15555
+[12:56:15] RECEIVED ACCEPT         from=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:15] SENT     ACCEPTED       to=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:27] RECEIVED DECIDE         from=3 ballot=(1, 3) index=0 op=ADD song=15555

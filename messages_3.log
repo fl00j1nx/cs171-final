@@ -1,0 +1,32 @@
+[12:50:50] RECEIVED PAUSE          from=3
+[12:55:56] RECEIVED ADD            from=3 op=ADD song=11111
+[12:55:56] SENT     PREPARE        to=1 ballot=(1, 3) index=0
+[12:55:58] SENT     PREPARE        to=2 ballot=(1, 3) index=0
+[12:56:00] RECEIVED PROMISE        from=1 ballot=(1, 3) index=0 accept_num=(1, 1) accept_op=ADD 15555
+[12:56:01] SENT     PREPARE        to=3 ballot=(1, 3) index=0
+[12:56:03] SENT     PREPARE        to=4 ballot=(1, 3) index=0
+[12:56:03] RECEIVED PREPARE        from=3 ballot=(1, 3) index=0
+[12:56:03] SENT     PROMISE        to=3 ballot=(1, 3) index=0 accept_num=-1 accept_op=NULL
+[12:56:03] RECEIVED PROMISE        from=2 ballot=(1, 3) index=0 accept_num=(1, 1) accept_op=ADD 15555
+[12:56:06] RECEIVED PROMISE        from=3 ballot=(1, 3) index=0 accept_num=-1 accept_op=NULL
+[12:56:06] SENT     ACCEPT         to=1 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:06] SENT     PREPARE        to=5 ballot=(1, 3) index=0
+[12:56:08] SENT     ACCEPT         to=2 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:08] RECEIVED PROMISE        from=4 ballot=(1, 3) index=0 accept_num=(1, 1) accept_op=ADD 15555
+[12:56:10] SENT     ACCEPT         to=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:11] RECEIVED ACCEPTED       from=1 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:11] RECEIVED PROMISE        from=5 ballot=(1, 3) index=0 accept_num=(1, 1) accept_op=ADD 15555
+[12:56:12] RECEIVED ACCEPTED       from=2 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:12] SENT     ACCEPT         to=4 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:12] RECEIVED ACCEPT         from=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:12] SENT     ACCEPTED       to=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:15] RECEIVED ACCEPTED       from=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:15] SENT     ACCEPT         to=5 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:18] RECEIVED ACCEPTED       from=4 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:18] SENT     DECIDE         to=1 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:20] RECEIVED ACCEPTED       from=5 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:20] SENT     DECIDE         to=2 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:22] SENT     DECIDE         to=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:25] SENT     DECIDE         to=4 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:25] RECEIVED DECIDE         from=3 ballot=(1, 3) index=0 op=ADD song=15555
+[12:56:27] SENT     DECIDE         to=5 ballot=(1, 3) index=0 op=ADD song=15555

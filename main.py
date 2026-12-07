@@ -167,6 +167,7 @@ async def setup(k):
             promised_round = promised_ballot[0] if promised_ballot is not None else 0
             round = max(round, promised_round) + 1
             ballot_num = (round, k)
+            
             # broadcast PREPARE message to all students
             for student in STUDENTS:
                 await send(
