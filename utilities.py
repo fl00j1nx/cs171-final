@@ -53,18 +53,17 @@ def get_log_slot(paxos_state, log_index):
 
 
 def normalize_ballot(ballot):
-    """Coerce wire ballots to (round, proposer_id) tuples. JSON deserializes them as lists."""
     if ballot is None:
         return None
     return tuple(ballot)
 
 
-def promised_blocks_accept(promised_ballot_num, accept_ballot_num):
+def promised_to_higher(promised_ballot_num, sender_ballot_num):
     if promised_ballot_num is None:
         return False
     promised = normalize_ballot(promised_ballot_num)
-    accept = normalize_ballot(accept_ballot_num)
-    return promised > accept
+    incoming = normalize_ballot(sender_ballot_num)
+    return promised > incoming
 
 
 def playlist_path(k):

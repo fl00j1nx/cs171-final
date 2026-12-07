@@ -18,7 +18,7 @@ from utilities import (
     normalize_ballot,
     parse_O,
     pid_path,
-    promised_blocks_accept,
+    promised_to_higher,
     send_message,
     wire_paxos_state,
     write_playlist,
@@ -366,7 +366,7 @@ async def setup(k):
             slot = get_log_slot(paxos_state, log_index)
 
             # if student has promised to higher ballot number for current log index, ignore
-            if promised_blocks_accept(slot["ballot_num"], sender_ballot_num):
+            if promised_to_higher(slot["ballot_num"], sender_ballot_num):
                 return
 
             paxos_state[log_index]["ballot_num"] = sender_ballot_num
